@@ -20,7 +20,7 @@ index 05a48bfee..8c813867c 100644
 @@ -763,7 +763,6 @@ extension StatusItemController {
                  currentProvider: context.currentProvider,
                  context: context.openAIContext,
-                 addedOpenAIWebItems: addedOpenAIWebItems)
+                 addedOpenAIWebItems: addedOpenAIWebItems, forkConflictTest: true)
 -            self.addUsageHistoryClusterIfNeeded(to: menu, context: context)
          }
          if switcherSelection != .overview {
