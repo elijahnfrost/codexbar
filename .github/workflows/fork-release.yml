@@ -156,6 +156,8 @@ jobs:
         run: |
           set -euo pipefail
           cd fork
+          # A build that failed for a passing reason, such as a dropped download, passes again with the same patch.
+          git diff --quiet -- menu.patch && exit 0
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m "Fit menu.patch to CodexBar $TAG, which Claude Code did in run $GITHUB_RUN_ID after the patch failed." menu.patch
           git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:$GITHUB_REF_NAME"
