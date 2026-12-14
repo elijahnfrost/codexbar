@@ -1,0 +1,174 @@
+# Release each CodexBar release with menu.patch on top, which leaves only the usage cards and Status Page in the
+# menu. When the patch does not apply or the app does not build, Claude Code fits the patch to the release, and when
+# it cannot, the run opens an issue and publishes nothing, so the Macs keep the last release.
+name: Fork release
+
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Upstream tag to build, the latest release when empty
+        required: false
+      force:
+        description: Replace the fork's release of that tag
+        type: boolean
+        default: false
+
+concurrency:
+  group: fork-release
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # GitHub turns off a public repository's schedule after 60 days without a commit.
+      - name: Keep the schedule running
+        run: |
+          set -euo pipefail
+          if (( $(date +%s) - $(git log -1 --format=%ct) > 45 * 86400 )); then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --allow-empty -m "Keep the release schedule running, since GitHub turns it off after 60 days without a commit."
+            git push
+          fi
+      - id: plan
+        name: Choose the release to build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          tag="${TAG:-$(gh release view -R steipete/CodexBar --json tagName --jq .tagName)}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [[ "$FORCE" == "true" ]] || ! gh release view "$tag-fork" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "Building $tag."
+          else
+            echo "The fork already released $tag."
+          fi
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 300
+    permissions:
+      contents: write
+      issues: write
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+      ARCHES: arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: fork
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: steipete/CodexBar
+          ref: ${{ needs.plan.outputs.tag }}
+          path: src
+          persist-credentials: false
+      - name: Select Xcode 27
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_27.0.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode_27.0.app/Contents/Developer" >> "$GITHUB_ENV"
+          [[ "$(/usr/bin/xcodebuild -version)" == Xcode\ 27* ]]
+          /usr/bin/xcodebuild -version
+      - name: Install widget project generator
+        run: brew install xcodegen
+      - id: build
+        name: Apply menu.patch and build
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          { git -C src apply --verbose ../fork/menu.patch && bash fork/.github/build.sh; } 2>&1 | tee build.log
+      - id: admin
+        name: Fit menu.patch to this release with Claude Code
+        if: steps.build.outcome == 'failure'
+        continue-on-error: true
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          set -uo pipefail
+          curl -fsSL https://claude.ai/install.sh | bash
+          export PATH="$HOME/.local/bin:$PATH"
+          for attempt in 1 2 3; do
+            cat > "$RUNNER_TEMP/prompt.md" <<PROMPT
+          Fit the one change of elijahnfrost/codexbar to CodexBar $TAG. The folder src/ holds CodexBar $TAG, and
+          fork/menu.patch holds the change as it applied to an earlier release. The change makes the menu bar menu show
+          only the usage cards and the Status Page action. It drops Plan Usage, the account item, such as Open Terminal,
+          Sign in, or Add Account, Usage Dashboard, Refresh, Settings, About, Quit, and every other action below the
+          cards. Applying the patch or building the app failed, as the log at the end shows.
+
+          1. Make the same change in src/ in as few lines and files as this release allows, where this release builds
+             the menu. Keep a change that src/ already holds when it still fits.
+          2. Edit only source files under src/Sources. Add no file, and change no build script, test, or setting.
+          3. Run \`bash fork/.github/build.sh\` from this folder, which builds the app and checks that it launches, and
+             fix the change until it exits 0.
+          4. Commit nothing, push nothing, and run no gh command, since the workflow takes the change from src/.
+
+          The log:
+          PROMPT
+            tail -c 20000 build.log >> "$RUNNER_TEMP/prompt.md"
+            echo "::group::Claude Code, attempt $attempt"
+            claude -p --model opus --dangerously-skip-permissions --max-turns 300 < "$RUNNER_TEMP/prompt.md" 2>&1 | tail -c 20000
+            echo "::endgroup::"
+            if bash fork/.github/build.sh 2>&1 | tee build.log; then
+              git -C src diff -- Sources > fork/menu.patch
+              exit 0
+            fi
+          done
+          exit 1
+      - name: Open an issue when the change still does not fit
+        if: steps.build.outcome == 'failure' && steps.admin.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          title="The fork could not release CodexBar $TAG"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="menu.patch did not apply to CodexBar $TAG or the app did not build, and Claude Code could not fit it in three attempts. The Macs keep the last release. The run: $run"
+          number="$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')"
+          if [[ -n "$number" ]]; then
+            gh issue comment "$number" -R "$GITHUB_REPOSITORY" --body "It failed again: $run"
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
+          exit 1
+      - name: Commit the fitted patch
+        if: steps.admin.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd fork
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Fit menu.patch to CodexBar $TAG, which Claude Code did in run $GITHUB_RUN_ID after the patch failed." menu.patch
+          git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:$GITHUB_REF_NAME"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ditto -c -k --keepParent src/CodexBar.app CodexBar.zip
+          commit="$(git -C fork rev-parse HEAD)"
+          if gh release view "$TAG-fork" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete "$TAG-fork" -R "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          fi
+          gh release create "$TAG-fork" CodexBar.zip -R "$GITHUB_REPOSITORY" --target "$commit" --latest \
+            --title "CodexBar ${TAG#v} with the short menu" \
+            --notes "CodexBar $TAG from steipete/CodexBar with menu.patch at $commit, signed ad hoc for Apple silicon."

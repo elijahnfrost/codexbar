@@ -1,0 +1,27 @@
+diff --git a/Sources/CodexBar/Menu/MenuDescriptor.swift b/Sources/CodexBar/Menu/MenuDescriptor.swift
+index 1e54aace3..18c926d05 100644
+--- a/Sources/CodexBar/Menu/MenuDescriptor.swift
++++ b/Sources/CodexBar/Menu/MenuDescriptor.swift
+@@ -143,6 +143,10 @@ struct MenuDescriptor {
+             canCheckForUpdates: canCheckForUpdates,
+             versionText: versionText))
+ 
++        // elijahnfrost/codexbar: keep only the Status Page action below the usage cards.
++        sections = sections.map { section in
++            Section(entries: section.entries.filter { if case .action(_, .statusPage) = $0 { true } else { false } })
++        }
+         return MenuDescriptor(sections: sections)
+     }
+ 
+diff --git a/Sources/CodexBar/StatusItem/StatusItemController+Menu.swift b/Sources/CodexBar/StatusItem/StatusItemController+Menu.swift
+index 05a48bfee..8c813867c 100644
+--- a/Sources/CodexBar/StatusItem/StatusItemController+Menu.swift
++++ b/Sources/CodexBar/StatusItem/StatusItemController+Menu.swift
+@@ -763,7 +763,6 @@ extension StatusItemController {
+                 currentProvider: context.currentProvider,
+                 context: context.openAIContext,
+                 addedOpenAIWebItems: addedOpenAIWebItems)
+-            self.addUsageHistoryClusterIfNeeded(to: menu, context: context)
+         }
+         if switcherSelection != .overview {
+             self.addUserPluginMenuCards(to: menu, width: context.menuWidth)
