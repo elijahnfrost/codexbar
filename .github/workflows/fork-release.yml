@@ -171,6 +171,13 @@ jobs:
           if gh release view "$TAG-fork" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release delete "$TAG-fork" -R "$GITHUB_REPOSITORY" --cleanup-tag --yes
           fi
-          gh release create "$TAG-fork" CodexBar.zip -R "$GITHUB_REPOSITORY" --target "$commit" --latest \
+          # The token cannot create a tag on a commit that holds a workflow, so tag one that holds only menu.patch.
+          cd fork
+          tree="$(printf '100644 blob %s\tmenu.patch\n' "$(git hash-object -w menu.patch)" | git mktree)"
+          tagged="$(git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit-tree "$tree" -m "menu.patch for CodexBar $TAG, from $commit")"
+          git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "$tagged:refs/tags/$TAG-fork"
+          cd ..
+          gh release create "$TAG-fork" CodexBar.zip -R "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "CodexBar ${TAG#v} with the short menu" \
             --notes "CodexBar $TAG from steipete/CodexBar with menu.patch at $commit, signed ad hoc for Apple silicon."
