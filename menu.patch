@@ -1,5 +1,5 @@
 diff --git a/Sources/CodexBar/Menu/MenuDescriptor.swift b/Sources/CodexBar/Menu/MenuDescriptor.swift
-index 1e54aace3..18c926d05 100644
+index 1e54aac..18c926d 100644
 --- a/Sources/CodexBar/Menu/MenuDescriptor.swift
 +++ b/Sources/CodexBar/Menu/MenuDescriptor.swift
 @@ -143,6 +143,10 @@ struct MenuDescriptor {
@@ -14,13 +14,13 @@ index 1e54aace3..18c926d05 100644
      }
  
 diff --git a/Sources/CodexBar/StatusItem/StatusItemController+Menu.swift b/Sources/CodexBar/StatusItem/StatusItemController+Menu.swift
-index 05a48bfee..8c813867c 100644
+index 05a48bf..8c81386 100644
 --- a/Sources/CodexBar/StatusItem/StatusItemController+Menu.swift
 +++ b/Sources/CodexBar/StatusItem/StatusItemController+Menu.swift
 @@ -763,7 +763,6 @@ extension StatusItemController {
                  currentProvider: context.currentProvider,
                  context: context.openAIContext,
-                 addedOpenAIWebItems: addedOpenAIWebItems, forkConflictTest: true)
+                 addedOpenAIWebItems: addedOpenAIWebItems)
 -            self.addUsageHistoryClusterIfNeeded(to: menu, context: context)
          }
          if switcherSelection != .overview {
